@@ -177,7 +177,7 @@ function App() {
 				service: 'BillingService',
 				startTime: 1250,
 				endTime: 1450,
-				status: 'pending',
+				status: 'warning',
 				properties: {
 					billingCycle: 'monthly',
 					nextBillDate: '2025-08-27',
@@ -317,12 +317,53 @@ function App() {
 					lifetimeValue: 1299.95,
 				},
 			},
+			{
+				id: '22',
+				parentId: '1',
+				name: 'WTF',
+				service: 'Aria',
+				startTime: 2300,
+				endTime: 2450,
+				status: 'success',
+				properties: {
+					error: 'All good now',
+					retryCount: 2,
+					subscriptionType: 'premium',
+				},
+			},
+			{
+				id: '23',
+				parentId: '22',
+				name: 'WTF 2',
+				service: 'Aria',
+				startTime: 2320,
+				endTime: 2400,
+				status: 'warning',
+				properties: {
+					error: 'All good now',
+					retryCount: 2,
+					subscriptionType: 'premium',
+				},
+			},
+			{
+				id: '24',
+				parentId: '23',
+				name: 'WTF 2',
+				service: 'Aria',
+				startTime: 2320,
+				endTime: 2400,
+				status: 'warning',
+				properties: {
+					error: 'All good now',
+					retryCount: 2,
+					subscriptionType: 'premium',
+				},
+			},
 		]);
 	}, []);
 
 	return (
 		<div style={{ height: '100vh', overflow: 'hidden' }}>
-			<h1 style={{ marginLeft: '16px' }}>Order Trace Timeline</h1>
 			<OrderTraceTimeline />
 		</div>
 	);

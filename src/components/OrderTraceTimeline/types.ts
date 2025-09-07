@@ -5,6 +5,6 @@ export type OrderSpan = {
 	service: string;
 	startTime: number; // ms
 	endTime: number; // ms
-	status: 'success' | 'error' | 'pending';
+	status: 'success' | 'error' | 'warning';
 	properties: Record<string, any>;
 };
