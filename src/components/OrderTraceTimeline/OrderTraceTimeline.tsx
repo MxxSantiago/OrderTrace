@@ -1,6 +1,5 @@
 import styles from './OrderTraceTimeline.module.scss';
 import { useOrderTraceStore } from './useOrderTraceStore';
-import { Tooltip } from '@mui/material';
 import { OrderSpan } from './types';
 import {
 	useCallback,
@@ -12,12 +11,14 @@ import {
 } from 'react';
 import EventDrawer from './EventDrawer';
 import ZoomControls, { MAX_ZOOM, MIN_ZOOM } from '../ZoomControls/ZoomControls';
-
-const LABEL_WIDTH = 200; // Width reserved for service/name labels
-const SIDEBAR_WIDTH = 240; // Adjust this value to match your sidebar width
-
-const EVENT_ROW_HEIGHT = 30;
-const BASE_ROW_HEIGHT = 30;
+import TimelineRow from '../TimelineRow/TimelineRow';
+import {
+	SIDEBAR_WIDTH,
+	BASE_ROW_HEIGHT,
+	EVENT_ROW_HEIGHT,
+	LABEL_WIDTH,
+} from '../../constants';
+import TimeRuler from '../TimeRuler/TimeRuler';
 
 const OrderTraceTimeline = () => {
 	const spans = useOrderTraceStore((s) => s.spans);
@@ -28,16 +29,33 @@ const OrderTraceTimeline = () => {
 	const setZoomLevel = useOrderTraceStore((s) => s.setZoomLevel);
 
 	const containerRef = useRef<HTMLDivElement>(null);
+	const sidebarRef = useRef<HTMLDivElement>(null);
+
 	const [isDragging, setIsDragging] = useState(false);
 	const [dragStart, setDragStart] = useState({ x: 0, scrollLeft: 0 });
 	const [containerWidth, setContainerWidth] = useState(1200);
+	const [pendingScrollLeft, setPendingScrollLeft] = useState<number | null>(
+		null
+	);
+	const [expandedGroups, setExpandedGroups] = useState<
+		Record<string, boolean>
+	>({});
 
-	const minTime = Math.min(...spans.map((s) => s.startTime));
-	const maxTime = Math.max(...spans.map((s) => s.endTime));
-	const totalDuration = maxTime - minTime;
+	const minTime = useMemo(
+		() => Math.min(...spans.map((s) => s.startTime)),
+		[spans]
+	);
+	const maxTime = useMemo(
+		() => Math.max(...spans.map((s) => s.endTime)),
+		[spans]
+	);
+	const totalDuration = useMemo(() => maxTime - minTime, [minTime, maxTime]);
+	const timelineWidth = useMemo(
+		() => containerWidth * zoomLevel,
+		[containerWidth, zoomLevel]
+	);
 
-	// Group spans by service
-	const serviceMap: Record<string, OrderSpan[]> = useMemo(() => {
+	const serviceMap = useMemo(() => {
 		const map: Record<string, OrderSpan[]> = {};
 		spans.forEach((span) => {
 			if (!map[span.service]) map[span.service] = [];
@@ -45,10 +63,16 @@ const OrderTraceTimeline = () => {
 		});
 		return map;
 	}, [spans]);
+
 	const services = useMemo(() => Object.keys(serviceMap), [serviceMap]);
 
-	// Calculate timeline width based on zoom level and container width
-	const timelineWidth = containerWidth * zoomLevel;
+	const groupedSpans = useMemo(() => {
+		const result: Record<string, OrderSpan[][]> = {};
+		services.forEach((service) => {
+			result[service] = groupOverlappingSpans(serviceMap[service]);
+		});
+		return result;
+	}, [serviceMap, services]);
 
 	// Pan functionality
 	const handleMouseDown = useCallback((e: React.MouseEvent) => {
@@ -76,9 +100,12 @@ const OrderTraceTimeline = () => {
 		setIsDragging(false);
 	}, []);
 
-	const [pendingScrollLeft, setPendingScrollLeft] = useState<number | null>(
-		null
-	);
+	const handleToggleGroup = (service: string, groupIdx: number) => {
+		setExpandedGroups((prev) => ({
+			...prev,
+			[`${service}-${groupIdx}`]: !prev[`${service}-${groupIdx}`],
+		}));
+	};
 
 	useEffect(() => {
 		const container = containerRef.current;
@@ -119,13 +146,6 @@ const OrderTraceTimeline = () => {
 		};
 	}, [zoomLevel, setZoomLevel, containerWidth]);
 
-	useLayoutEffect(() => {
-		if (pendingScrollLeft !== null && containerRef.current) {
-			containerRef.current.scrollLeft = pendingScrollLeft;
-			setPendingScrollLeft(null);
-		}
-	}, [pendingScrollLeft, timelineWidth]);
-
 	// Update container width on resize
 	useEffect(() => {
 		const updateWidth = () => {
@@ -144,19 +164,6 @@ const OrderTraceTimeline = () => {
 			setTimeout(resetZoom, 100);
 		}
 	}, [spans, resetZoom]);
-
-	const [expandedGroups, setExpandedGroups] = useState<
-		Record<string, boolean>
-	>({});
-
-	const handleToggleGroup = (service: string, groupIdx: number) => {
-		setExpandedGroups((prev) => ({
-			...prev,
-			[`${service}-${groupIdx}`]: !prev[`${service}-${groupIdx}`],
-		}));
-	};
-
-	const sidebarRef = useRef<HTMLDivElement>(null);
 
 	useEffect(() => {
 		const sidebar = sidebarRef.current;
@@ -193,69 +200,21 @@ const OrderTraceTimeline = () => {
 		};
 	}, []);
 
+	useLayoutEffect(() => {
+		if (pendingScrollLeft !== null && containerRef.current) {
+			containerRef.current.scrollLeft = pendingScrollLeft;
+			setPendingScrollLeft(null);
+		}
+	}, [pendingScrollLeft, timelineWidth]);
+
 	return (
 		<>
 			<ZoomControls />
-
-			{/* Time Ruler */}
-			<div
-				style={{
-					width: '100%',
-					background: '#fff',
-					position: 'relative',
-					zIndex: 3,
-				}}
-			>
-				<div
-					style={{
-						position: 'absolute',
-						left: SIDEBAR_WIDTH,
-						right: 0,
-						height: 32,
-						overflow: 'hidden',
-						borderBottom: '1px solid #e0e0e0',
-					}}
-				>
-					<div
-						style={{
-							position: 'relative',
-							width: timelineWidth,
-							height: '100%',
-						}}
-					>
-						{getTimeTicks(minTime, maxTime, timelineWidth).map(
-							(tick, idx) => (
-								<div
-									key={idx}
-									style={{
-										position: 'absolute',
-										left: tick.left,
-										top: 0,
-										width: 1,
-										height: '100%',
-										borderLeft: '1px solid #bbb',
-										textAlign: 'left',
-									}}
-								>
-									<span
-										style={{
-											position: 'absolute',
-											top: 0,
-											left: 2,
-											fontSize: 12,
-											color: '#555',
-											background: '#fff',
-											padding: '0 2px',
-										}}
-									>
-										{Math.round(tick.time)} ms
-									</span>
-								</div>
-							)
-						)}
-					</div>
-				</div>
-			</div>
+			<TimeRuler
+				minTime={minTime}
+				maxTime={maxTime}
+				timelineWidth={timelineWidth}
+			/>
 
 			<div
 				style={{
@@ -380,10 +339,7 @@ const OrderTraceTimeline = () => {
 						style={{ width: timelineWidth + LABEL_WIDTH - 1 }}
 					>
 						{services.map((service) => {
-							const groups = groupOverlappingSpans(
-								serviceMap[service]
-							);
-							// Find the largest expanded group
+							const groups = groupedSpans[service];
 							const maxExpanded = Math.max(
 								0,
 								...groups.map((group, groupIdx) =>
@@ -399,169 +355,18 @@ const OrderTraceTimeline = () => {
 									: 0);
 
 							return (
-								<div
+								<TimelineRow
 									key={service}
-									className={styles.timelineRow}
-									style={{
-										position: 'relative',
-										minHeight: rowHeight,
-										height: rowHeight,
-									}}
-								>
-									{groups.map((group, groupIdx) => {
-										const groupStart = Math.min(
-											...group.map((e) => e.startTime)
-										);
-										const groupEnd = Math.max(
-											...group.map((e) => e.endTime)
-										);
-										const left =
-											((groupStart - minTime) /
-												totalDuration) *
-											timelineWidth;
-										const width = Math.max(
-											((groupEnd - groupStart) /
-												totalDuration) *
-												timelineWidth,
-											2
-										);
-										const isExpanded =
-											expandedGroups[
-												`${service}-${groupIdx}`
-											];
-
-										return (
-											<div key={groupIdx}>
-												<Tooltip
-													title={
-														group.length === 1
-															? `${
-																	group[0]
-																		.name
-															  } (${
-																	groupEnd -
-																	groupStart
-															  }ms)`
-															: `${
-																	group.length
-															  } eventos (${
-																	groupEnd -
-																	groupStart
-															  }ms)`
-													}
-												>
-													<div
-														className={
-															styles.eventBlock
-														}
-														style={{
-															left,
-															width,
-															top: 0, // All main blocks at the same level
-															zIndex: 2,
-															cursor: 'pointer',
-															position:
-																'absolute',
-															height: EVENT_ROW_HEIGHT,
-															background:
-																group.length > 1
-																	? 'rgba(92, 101, 110, 1)'
-																	: '#607d8b',
-														}}
-														onClick={() => {
-															if (
-																group.length ===
-																1
-															)
-																setSelectedSpan(
-																	group[0]
-																);
-															else
-																handleToggleGroup(
-																	service,
-																	groupIdx
-																);
-														}}
-													>
-														<span
-															className={
-																styles.eventText
-															}
-														>
-															{group.length > 1
-																? `+${group.length}`
-																: ''}
-														</span>
-													</div>
-												</Tooltip>
-												{isExpanded &&
-													group.map((span, idx) => {
-														const left =
-															((span.startTime -
-																minTime) /
-																totalDuration) *
-															timelineWidth;
-														const width = Math.max(
-															((span.endTime -
-																span.startTime) /
-																totalDuration) *
-																timelineWidth,
-															2
-														);
-														return (
-															<Tooltip
-																key={span.id}
-																title={`${
-																	span.name
-																} (${
-																	span.endTime -
-																	span.startTime
-																}ms)`}
-															>
-																<div
-																	className={`${
-																		styles.eventBlock
-																	} ${
-																		styles[
-																			span
-																				.status
-																		]
-																	}`}
-																	style={{
-																		left,
-																		width,
-																		top:
-																			EVENT_ROW_HEIGHT +
-																			idx *
-																				EVENT_ROW_HEIGHT,
-																		zIndex: 1,
-																		position:
-																			'absolute',
-																		height: EVENT_ROW_HEIGHT,
-																	}}
-																	onClick={() =>
-																		setSelectedSpan(
-																			span
-																		)
-																	}
-																>
-																	<span
-																		className={
-																			styles.eventText
-																		}
-																	>
-																		{
-																			span.name
-																		}
-																	</span>
-																</div>
-															</Tooltip>
-														);
-													})}
-											</div>
-										);
-									})}
-								</div>
+									service={service}
+									groups={groups}
+									rowHeight={rowHeight}
+									minTime={minTime}
+									totalDuration={totalDuration}
+									timelineWidth={timelineWidth}
+									expandedGroups={expandedGroups}
+									setSelectedSpan={setSelectedSpan}
+									handleToggleGroup={handleToggleGroup}
+								/>
 							);
 						})}
 					</div>
@@ -576,7 +381,6 @@ const OrderTraceTimeline = () => {
 	);
 };
 
-// Group overlapping spans for a service
 function groupOverlappingSpans(spans: OrderSpan[]): OrderSpan[][] {
 	const sorted = spans.slice().sort((a, b) => a.startTime - b.startTime);
 	const groups: OrderSpan[][] = [];
@@ -595,22 +399,6 @@ function groupOverlappingSpans(spans: OrderSpan[]): OrderSpan[][] {
 	}
 	if (currentGroup.length) groups.push(currentGroup);
 	return groups;
-}
-
-function getTimeTicks(
-	minTime: number,
-	maxTime: number,
-	timelineWidth: number,
-	tickCount: number = 10
-) {
-	const duration = maxTime - minTime;
-	const ticks = [];
-	for (let i = 0; i <= tickCount; i++) {
-		const time = minTime + (duration * i) / tickCount;
-		const left = (timelineWidth * i) / tickCount;
-		ticks.push({ time, left });
-	}
-	return ticks;
 }
 
 export default OrderTraceTimeline;
