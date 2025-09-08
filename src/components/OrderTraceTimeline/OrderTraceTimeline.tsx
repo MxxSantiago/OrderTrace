@@ -1,24 +1,20 @@
-import styles from './OrderTraceTimeline.module.scss';
-import { useOrderTraceStore } from './useOrderTraceStore';
-import { OrderSpan } from './types';
-import {
-	useCallback,
-	useEffect,
-	useLayoutEffect,
-	useMemo,
-	useRef,
-	useState,
-} from 'react';
-import EventDrawer from './EventDrawer';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { debounce } from 'lodash';
+
+import { OrderSpan } from '../../types';
+import { SIDEBAR_WIDTH, BASE_ROW_HEIGHT, EVENT_ROW_HEIGHT, LABEL_WIDTH } from '../../constants';
+
+import { useOrderTraceStore } from '../../useOrderTraceStore';
+
 import ZoomControls, { MAX_ZOOM, MIN_ZOOM } from '../ZoomControls/ZoomControls';
 import TimelineRow from '../TimelineRow/TimelineRow';
-import {
-	SIDEBAR_WIDTH,
-	BASE_ROW_HEIGHT,
-	EVENT_ROW_HEIGHT,
-	LABEL_WIDTH,
-} from '../../constants';
 import TimeRuler from '../TimeRuler/TimeRuler';
+import ServicesSidebar from '../ServicesSidebar/ServicesSidebar';
+import groupOverlappingSpans from '../../helpers/groupOverlappingSpans';
+import TimelineOverlay from '../TimelineOverlay/TimelineOverlay';
+import EventDrawer from '../EventDrawer/EventDrawer';
+
+import styles from './OrderTraceTimeline.module.scss';
 
 const OrderTraceTimeline = () => {
 	const spans = useOrderTraceStore((s) => s.spans);
@@ -34,26 +30,8 @@ const OrderTraceTimeline = () => {
 	const [isDragging, setIsDragging] = useState(false);
 	const [dragStart, setDragStart] = useState({ x: 0, scrollLeft: 0 });
 	const [containerWidth, setContainerWidth] = useState(1200);
-	const [pendingScrollLeft, setPendingScrollLeft] = useState<number | null>(
-		null
-	);
-	const [expandedGroups, setExpandedGroups] = useState<
-		Record<string, boolean>
-	>({});
-
-	const minTime = useMemo(
-		() => Math.min(...spans.map((s) => s.startTime)),
-		[spans]
-	);
-	const maxTime = useMemo(
-		() => Math.max(...spans.map((s) => s.endTime)),
-		[spans]
-	);
-	const totalDuration = useMemo(() => maxTime - minTime, [minTime, maxTime]);
-	const timelineWidth = useMemo(
-		() => containerWidth * zoomLevel,
-		[containerWidth, zoomLevel]
-	);
+	const [pendingScrollLeft, setPendingScrollLeft] = useState<number | null>(null);
+	const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
 
 	const serviceMap = useMemo(() => {
 		const map: Record<string, OrderSpan[]> = {};
@@ -67,12 +45,17 @@ const OrderTraceTimeline = () => {
 	const services = useMemo(() => Object.keys(serviceMap), [serviceMap]);
 
 	const groupedSpans = useMemo(() => {
-		const result: Record<string, OrderSpan[][]> = {};
+		const grouped: Record<string, OrderSpan[][]> = {};
 		services.forEach((service) => {
-			result[service] = groupOverlappingSpans(serviceMap[service]);
+			grouped[service] = groupOverlappingSpans(serviceMap[service]);
 		});
-		return result;
-	}, [serviceMap, services]);
+		return grouped;
+	}, [services, serviceMap]);
+
+	const minTime = useMemo(() => Math.min(...spans.map((s) => s.startTime)), [spans]);
+	const maxTime = useMemo(() => Math.max(...spans.map((s) => s.endTime)), [spans]);
+	const totalDuration = maxTime - minTime;
+	const timelineWidth = containerWidth * zoomLevel;
 
 	// Pan functionality
 	const handleMouseDown = useCallback((e: React.MouseEvent) => {
@@ -100,13 +83,14 @@ const OrderTraceTimeline = () => {
 		setIsDragging(false);
 	}, []);
 
-	const handleToggleGroup = (service: string, groupIdx: number) => {
+	const handleToggleGroup = useCallback((service: string, groupIdx: number) => {
 		setExpandedGroups((prev) => ({
 			...prev,
 			[`${service}-${groupIdx}`]: !prev[`${service}-${groupIdx}`],
 		}));
-	};
+	}, []);
 
+	// Wheel zoom
 	useEffect(() => {
 		const container = containerRef.current;
 		if (!container) return;
@@ -118,21 +102,14 @@ const OrderTraceTimeline = () => {
 
 				const prevScrollLeft = container.scrollLeft;
 				const prevWidth = containerWidth * zoomLevel;
-				const mouseX =
-					e.pageX -
-					container.getBoundingClientRect().left +
-					prevScrollLeft;
+				const mouseX = e.pageX - container.getBoundingClientRect().left + prevScrollLeft;
 				const relX = mouseX / prevWidth;
 
 				const zoomFactor = e.deltaY > 0 ? 0.9 : 1.1;
-				const newZoom = Math.max(
-					MIN_ZOOM,
-					Math.min(zoomLevel * zoomFactor, MAX_ZOOM)
-				);
+				const newZoom = Math.max(MIN_ZOOM, Math.min(zoomLevel * zoomFactor, MAX_ZOOM));
 				const newWidth = containerWidth * newZoom;
 
-				const newScrollLeft =
-					relX * newWidth - (mouseX - prevScrollLeft);
+				const newScrollLeft = relX * newWidth - (mouseX - prevScrollLeft);
 
 				setZoomLevel(newZoom);
 				setPendingScrollLeft(newScrollLeft);
@@ -146,16 +123,17 @@ const OrderTraceTimeline = () => {
 		};
 	}, [zoomLevel, setZoomLevel, containerWidth]);
 
-	// Update container width on resize
+	// Debounced resize handler
 	useEffect(() => {
 		const updateWidth = () => {
-			const width = window.innerWidth - SIDEBAR_WIDTH; // 32 for padding/margin
-			setContainerWidth(width > 400 ? width : 400); // Minimum width
+			const width = window.innerWidth - SIDEBAR_WIDTH;
+			setContainerWidth(width > 400 ? width : 400);
 		};
+		const debouncedUpdateWidth = debounce(updateWidth, 100);
 		updateWidth();
-		window.addEventListener('resize', updateWidth);
+		window.addEventListener('resize', debouncedUpdateWidth);
 
-		return () => window.removeEventListener('resize', updateWidth);
+		return () => window.removeEventListener('resize', debouncedUpdateWidth);
 	}, []);
 
 	// Auto-fit on initial load
@@ -165,6 +143,7 @@ const OrderTraceTimeline = () => {
 		}
 	}, [spans, resetZoom]);
 
+	// Sync sidebar/timeline scroll
 	useEffect(() => {
 		const sidebar = sidebarRef.current;
 		const timeline = containerRef.current;
@@ -207,15 +186,19 @@ const OrderTraceTimeline = () => {
 		}
 	}, [pendingScrollLeft, timelineWidth]);
 
+	const timelineContainerStyle = useMemo(
+		() => ({
+			cursor: isDragging ? 'grabbing' : 'grab',
+		}),
+		[isDragging]
+	);
+
 	return (
 		<>
 			<ZoomControls />
-			<TimeRuler
-				minTime={minTime}
-				maxTime={maxTime}
-				timelineWidth={timelineWidth}
-			/>
+			<TimeRuler minTime={minTime} maxTime={maxTime} timelineWidth={timelineWidth} />
 
+			{ /* Main content area */ }
 			<div
 				style={{
 					display: 'flex',
@@ -226,103 +209,13 @@ const OrderTraceTimeline = () => {
 					marginTop: 33,
 				}}
 			>
-				{/* Sidebar */}
-				<div
-					className={styles.sidebar}
-					ref={sidebarRef}
-					style={{
-						width: SIDEBAR_WIDTH,
-						overflowX: 'hidden',
-						height: '100%',
-						flexShrink: 0,
-						background: '#fafafa',
-						borderRight: '1px solid #e0e0e0',
-						overflowY: 'auto',
-					}}
-				>
-					{services.map((service) => {
-						const groups = groupOverlappingSpans(
-							serviceMap[service]
-						);
-						const maxExpanded = Math.max(
-							0,
-							...groups.map((group, groupIdx) =>
-								expandedGroups[`${service}-${groupIdx}`]
-									? group.length
-									: 0
-							)
-						);
-						const rowHeight =
-							BASE_ROW_HEIGHT +
-							(maxExpanded > 0
-								? maxExpanded * EVENT_ROW_HEIGHT
-								: 0) +
-							1;
-
-						return (
-							<div
-								key={service}
-								className={styles.sidebarRow}
-								style={{
-									height: rowHeight,
-									display: 'flex',
-									borderBottom: '1px solid #e0e0e0',
-									paddingLeft: 12,
-									boxSizing: 'border-box',
-									fontWeight: 500,
-									paddingTop: 7,
-								}}
-							>
-								{service}
-							</div>
-						);
-					})}
-				</div>
-
-				{/* Overlay for borders */}
-				<div
-					className={styles.timelineBorderOverlay}
-					style={{
-						position: 'absolute',
-						top: 0,
-						left: 0,
-						width: '100%',
-						height: '100%',
-						pointerEvents: 'none',
-						zIndex: 1,
-					}}
-				>
-					{services.map((service, idx) => {
-						const groups = groupOverlappingSpans(
-							serviceMap[service]
-						);
-						const maxExpanded = Math.max(
-							0,
-							...groups.map((group, groupIdx) =>
-								expandedGroups[`${service}-${groupIdx}`]
-									? group.length
-									: 0
-							)
-						);
-						const rowHeight =
-							BASE_ROW_HEIGHT +
-							(maxExpanded > 0
-								? maxExpanded * EVENT_ROW_HEIGHT
-								: 0);
-
-						return (
-							<div
-								key={service}
-								className={styles.timelineBorderRow}
-								style={{
-									height: rowHeight,
-									borderBottom: '1px solid #ccc',
-									width: '100%',
-								}}
-							/>
-						);
-					})}
-				</div>
+				<ServicesSidebar
+					services={services}
+					serviceMap={serviceMap}
+					expandedGroups={expandedGroups}
+					sidebarRef={sidebarRef}
+				/>
+				<TimelineOverlay services={services} serviceMap={serviceMap} expandedGroups={expandedGroups} />
 
 				{/* Timeline */}
 				<div
@@ -332,27 +225,18 @@ const OrderTraceTimeline = () => {
 					onMouseMove={handleMouseMove}
 					onMouseUp={handleMouseUp}
 					onMouseLeave={handleMouseUp}
-					style={{ cursor: isDragging ? 'grabbing' : 'grab' }}
+					style={timelineContainerStyle}
 				>
-					<div
-						className={styles.track}
-						style={{ width: timelineWidth + LABEL_WIDTH - 1 }}
-					>
+					<div style={{ width: timelineWidth + LABEL_WIDTH - 1 }}>
 						{services.map((service) => {
 							const groups = groupedSpans[service];
 							const maxExpanded = Math.max(
 								0,
 								...groups.map((group, groupIdx) =>
-									expandedGroups[`${service}-${groupIdx}`]
-										? group.length
-										: 0
+									expandedGroups[`${service}-${groupIdx}`] ? group.length : 0
 								)
 							);
-							const rowHeight =
-								BASE_ROW_HEIGHT +
-								(maxExpanded > 0
-									? maxExpanded * EVENT_ROW_HEIGHT
-									: 0);
+							const rowHeight = BASE_ROW_HEIGHT + (maxExpanded > 0 ? maxExpanded * EVENT_ROW_HEIGHT : 0);
 
 							return (
 								<TimelineRow
@@ -373,32 +257,10 @@ const OrderTraceTimeline = () => {
 				</div>
 			</div>
 
-			<EventDrawer
-				selectedSpan={selectedSpan}
-				setSelectedSpan={setSelectedSpan}
-			/>
+			<EventDrawer selectedSpan={selectedSpan} setSelectedSpan={setSelectedSpan} />
 		</>
 	);
 };
 
-function groupOverlappingSpans(spans: OrderSpan[]): OrderSpan[][] {
-	const sorted = spans.slice().sort((a, b) => a.startTime - b.startTime);
-	const groups: OrderSpan[][] = [];
-	let currentGroup: OrderSpan[] = [];
-
-	for (const span of sorted) {
-		if (
-			currentGroup.length === 0 ||
-			span.startTime < Math.max(...currentGroup.map((s) => s.endTime))
-		) {
-			currentGroup.push(span);
-		} else {
-			groups.push(currentGroup);
-			currentGroup = [span];
-		}
-	}
-	if (currentGroup.length) groups.push(currentGroup);
-	return groups;
-}
-
 export default OrderTraceTimeline;
+// ...existing code...

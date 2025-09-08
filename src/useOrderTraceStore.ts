@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+
 import { OrderSpan } from './types';
 
 type OrderTraceStore = {

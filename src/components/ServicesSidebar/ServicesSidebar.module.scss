@@ -1,0 +1,17 @@
+.sidebar {
+	overflow-x: hidden;
+	height: 100%;
+	flex-shrink: 0;
+	background: #fafafa;
+	border-right: 1px solid #e0e0e0;
+	overflow-y: auto;
+}
+
+.sidebarRow {
+	display: flex;
+	border-bottom: 1px solid #e0e0e0;
+	padding-left: 12px;
+	box-sizing: border-box;
+	font-weight: 500;
+	padding-top: 7px;
+}

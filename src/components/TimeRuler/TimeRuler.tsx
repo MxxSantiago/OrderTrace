@@ -1,15 +1,13 @@
 import { memo } from 'react';
 import { SIDEBAR_WIDTH } from '../../constants';
 
-const TimeRuler = ({
-	minTime,
-	maxTime,
-	timelineWidth,
-}: {
+interface TimeRulerProps {
 	minTime: number;
 	maxTime: number;
 	timelineWidth: number;
-}) => {
+}
+
+const TimeRuler = ({ minTime, maxTime, timelineWidth }: TimeRulerProps) => {
 	return (
 		<div
 			style={{
@@ -36,48 +34,41 @@ const TimeRuler = ({
 						height: '100%',
 					}}
 				>
-					{getTimeTicks(minTime, maxTime, timelineWidth).map(
-						(tick, idx) => (
-							<div
-								key={idx}
+					{getTimeTicks(minTime, maxTime, timelineWidth).map((tick, idx) => (
+						<div
+							key={idx}
+							style={{
+								position: 'absolute',
+								left: tick.left,
+								top: 0,
+								width: 1,
+								height: '100%',
+								borderLeft: '1px solid #bbb',
+								textAlign: 'left',
+							}}
+						>
+							<span
 								style={{
 									position: 'absolute',
-									left: tick.left,
 									top: 0,
-									width: 1,
-									height: '100%',
-									borderLeft: '1px solid #bbb',
-									textAlign: 'left',
+									left: 2,
+									fontSize: 12,
+									color: '#555',
+									background: '#fff',
+									padding: '0 2px',
 								}}
 							>
-								<span
-									style={{
-										position: 'absolute',
-										top: 0,
-										left: 2,
-										fontSize: 12,
-										color: '#555',
-										background: '#fff',
-										padding: '0 2px',
-									}}
-								>
-									{formatTimeLabel(tick.time)}
-								</span>
-							</div>
-						)
-					)}
+								{formatTimeLabel(tick.time)}
+							</span>
+						</div>
+					))}
 				</div>
 			</div>
 		</div>
 	);
 };
 
-function getTimeTicks(
-	minTime: number,
-	maxTime: number,
-	timelineWidth: number,
-	tickCount: number = 10
-) {
+function getTimeTicks(minTime: number, maxTime: number, timelineWidth: number, tickCount: number = 10) {
 	const duration = maxTime - minTime;
 	const ticks = [];
 	for (let i = 0; i <= tickCount; i++) {

@@ -1,9 +1,11 @@
+import { memo, useCallback } from 'react';
+
 import { ZoomOut, ZoomIn, FitScreen } from '@mui/icons-material';
 import { IconButton, Button, Typography } from '@mui/material';
 
+import { useOrderTraceStore } from '../../useOrderTraceStore';
+
 import styles from './ZoomControls.module.scss';
-import { useOrderTraceStore } from '../OrderTraceTimeline/useOrderTraceStore';
-import { useCallback } from 'react';
 
 export const MIN_ZOOM = 1;
 export const MAX_ZOOM = 10;
@@ -23,12 +25,7 @@ const ZoomControls = () => {
 
 	return (
 		<div className={styles.zoomControls}>
-			<IconButton
-				onClick={handleZoomOut}
-				disabled={zoomLevel <= MIN_ZOOM}
-				size='small'
-				title='Zoom Out'
-			>
+			<IconButton onClick={handleZoomOut} disabled={zoomLevel <= MIN_ZOOM} size='small' title='Zoom Out'>
 				<ZoomOut />
 			</IconButton>
 			<Button
@@ -40,25 +37,17 @@ const ZoomControls = () => {
 			>
 				{Math.round(zoomLevel * 100)}%
 			</Button>
-			<IconButton
-				onClick={handleZoomIn}
-				disabled={zoomLevel >= MAX_ZOOM}
-				size='small'
-				title='Zoom In'
-			>
+			<IconButton onClick={handleZoomIn} disabled={zoomLevel >= MAX_ZOOM} size='small' title='Zoom In'>
 				<ZoomIn />
 			</IconButton>
 			<IconButton onClick={resetZoom} size='small' title='Fit to screen'>
 				<FitScreen />
 			</IconButton>
-			<Typography
-				variant='caption'
-				sx={{ ml: 2, color: 'text.secondary' }}
-			>
-				Ctrl + Scroll para zoom
+			<Typography variant='caption' sx={{ ml: 2, color: 'text.secondary' }}>
+				Ctrl + Scroll to Zoom
 			</Typography>
 		</div>
 	);
 };
 
-export default ZoomControls;
+export default memo(ZoomControls);
